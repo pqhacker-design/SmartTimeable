@@ -1,0 +1,8 @@
+{
+  "name": "Smart Timetable – Thời Khóa Biểu Thông Minh",
+  "description": "Ứng dụng quản lý thời khóa biểu, lịch dạy, lịch học và hệ thống nhắc nhở đa nền tảng dành cho giáo viên và học sinh.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

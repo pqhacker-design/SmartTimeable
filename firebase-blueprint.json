@@ -1,0 +1,752 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Private user account profile, role (teacher/student/parent/admin), avatar, inviteCode, session time ranges, and reminder configuration.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 254
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "role": {
+          "type": "string",
+          "enum": ["teacher", "student", "parent", "admin"]
+        },
+        "schoolName": {
+          "type": "string",
+          "maxLength": 150
+        },
+        "departmentOrClass": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "phone": {
+          "type": "string",
+          "maxLength": 30
+        },
+        "avatarUrl": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "inviteCode": {
+          "type": "string",
+          "maxLength": 20
+        },
+        "theme": {
+          "type": "string",
+          "enum": ["light", "dark", "system"]
+        },
+        "sessionHours": {
+          "type": "object"
+        },
+        "reminderSettings": {
+          "type": "object"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "uid",
+        "email",
+        "displayName",
+        "role",
+        "schoolName",
+        "departmentOrClass",
+        "phone",
+        "theme",
+        "sessionHours",
+        "reminderSettings",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "TimetableEntry": {
+      "title": "TimetableEntry",
+      "description": "A teaching period, study class, exam, meeting, extra class, or personal schedule event.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "entryCategory": {
+          "type": "string",
+          "enum": [
+            "teaching",
+            "study",
+            "extra_class",
+            "online_class",
+            "review",
+            "exam",
+            "extracurricular",
+            "meeting",
+            "substitute",
+            "makeup",
+            "holiday",
+            "work"
+          ]
+        },
+        "scheduleKind": {
+          "type": "string",
+          "enum": ["fixed", "adhoc"]
+        },
+        "isRecurring": {
+          "type": "boolean"
+        },
+        "dayOfWeek": {
+          "type": "integer"
+        },
+        "specificDate": {
+          "type": "string",
+          "maxLength": 20
+        },
+        "session": {
+          "type": "string",
+          "enum": ["morning", "afternoon", "evening"]
+        },
+        "period": {
+          "type": "integer"
+        },
+        "startTime": {
+          "type": "string",
+          "maxLength": 10,
+          "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$"
+        },
+        "endTime": {
+          "type": "string",
+          "maxLength": 10,
+          "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$"
+        },
+        "className": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "teacherName": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "room": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "location": {
+          "type": "string",
+          "maxLength": 150
+        },
+        "color": {
+          "type": "string",
+          "maxLength": 24
+        },
+        "note": {
+          "type": "string",
+          "maxLength": 1000
+        },
+        "homework": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "isImportant": {
+          "type": "boolean"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["active", "changed", "cancelled", "completed"]
+        },
+        "weekKey": {
+          "type": "string",
+          "maxLength": 20
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "title",
+        "entryCategory",
+        "scheduleKind",
+        "isRecurring",
+        "dayOfWeek",
+        "specificDate",
+        "session",
+        "period",
+        "startTime",
+        "endTime",
+        "className",
+        "teacherName",
+        "room",
+        "location",
+        "color",
+        "note",
+        "homework",
+        "isImportant",
+        "status",
+        "weekKey",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "DailyNote": {
+      "title": "DailyNote",
+      "description": "Personal note attached to a specific calendar date.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "date": {
+          "type": "string",
+          "maxLength": 20,
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+        },
+        "content": {
+          "type": "string",
+          "maxLength": 3000
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["ownerId", "date", "content", "updatedAt"]
+    },
+    "NotificationItem": {
+      "title": "NotificationItem",
+      "description": "Notification history item for reminders and schedule alerts.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 150
+        },
+        "body": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 500
+        },
+        "type": {
+          "type": "string",
+          "enum": [
+            "study",
+            "teaching",
+            "exam",
+            "meeting",
+            "extra_class",
+            "schedule_change",
+            "work",
+            "session"
+          ]
+        },
+        "channel": {
+          "type": "string",
+          "enum": ["in_app", "browser", "server_push"]
+        },
+        "relatedEntryId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "dedupeKey": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "isRead": {
+          "type": "boolean"
+        },
+        "isImportant": {
+          "type": "boolean"
+        },
+        "sentAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "title",
+        "body",
+        "type",
+        "channel",
+        "relatedEntryId",
+        "dedupeKey",
+        "isRead",
+        "isImportant",
+        "sentAt"
+      ]
+    },
+    "UserDevice": {
+      "title": "UserDevice",
+      "description": "Logged-in browser/PWA device receiving notifications with remote sign-out revocation.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "deviceName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "platform": {
+          "type": "string",
+          "enum": ["android", "ios", "windows", "macos", "linux", "other"]
+        },
+        "browser": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "isStandalonePWA": {
+          "type": "boolean"
+        },
+        "permissionState": {
+          "type": "string",
+          "enum": ["granted", "denied", "default", "unsupported"]
+        },
+        "pushEndpoint": {
+          "type": "string",
+          "maxLength": 1000
+        },
+        "fcmToken": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "enabled": {
+          "type": "boolean"
+        },
+        "revoked": {
+          "type": "boolean"
+        },
+        "lastActiveAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "deviceName",
+        "platform",
+        "browser",
+        "isStandalonePWA",
+        "permissionState",
+        "pushEndpoint",
+        "fcmToken",
+        "enabled",
+        "lastActiveAt",
+        "createdAt"
+      ]
+    },
+    "ShareLink": {
+      "title": "ShareLink",
+      "description": "Teacher read-only timetable share link keyed by a cryptographically random token.",
+      "type": "object",
+      "properties": {
+        "token": {
+          "type": "string",
+          "minLength": 24,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "teacherName": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "schoolName": {
+          "type": "string",
+          "maxLength": 150
+        },
+        "department": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "scope": {
+          "type": "string",
+          "enum": ["all", "fixed", "week", "date_range", "class"]
+        },
+        "classFilter": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "startDate": {
+          "type": "string",
+          "maxLength": 20
+        },
+        "endDate": {
+          "type": "string",
+          "maxLength": 20
+        },
+        "targetAudience": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "hidePrivateNotes": {
+          "type": "boolean"
+        },
+        "hideLocation": {
+          "type": "boolean"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["active", "paused", "revoked"]
+        },
+        "hasPassword": {
+          "type": "boolean"
+        },
+        "passwordSalt": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "passwordHash": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "encryptionIv": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "encryptedPayload": {
+          "type": "string",
+          "maxLength": 250000
+        },
+        "entries": {
+          "type": "array"
+        },
+        "viewCount": {
+          "type": "integer"
+        },
+        "expiresAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "token",
+        "ownerId",
+        "name",
+        "teacherName",
+        "schoolName",
+        "department",
+        "scope",
+        "classFilter",
+        "startDate",
+        "endDate",
+        "targetAudience",
+        "hidePrivateNotes",
+        "hideLocation",
+        "status",
+        "hasPassword",
+        "passwordSalt",
+        "passwordHash",
+        "encryptionIv",
+        "encryptedPayload",
+        "entries",
+        "viewCount",
+        "expiresAt",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ShareSecretKey": {
+      "title": "ShareSecretKey",
+      "description": "Owner-private derived key stored under users/{uid}/shareKeys/{token} so any teacher device can re-encrypt password-protected share links on live edits without storing plaintext passwords.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "token": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "derivedKeyB64": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["ownerId", "token", "derivedKeyB64", "createdAt"]
+    },
+    "StudentInvite": {
+      "title": "StudentInvite",
+      "description": "Student invite code document enabling a parent to request linking.",
+      "type": "object",
+      "properties": {
+        "code": {
+          "type": "string",
+          "minLength": 6,
+          "maxLength": 20,
+          "pattern": "^[A-Z0-9\\-]+$"
+        },
+        "studentUid": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "studentName": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "studentClass": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "schoolName": {
+          "type": "string",
+          "maxLength": 150
+        },
+        "active": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "code",
+        "studentUid",
+        "studentName",
+        "studentClass",
+        "schoolName",
+        "active",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ParentStudentLink": {
+      "title": "ParentStudentLink",
+      "description": "Approved or pending link between a parent account and a student account keyed by parentUid_studentUid.",
+      "type": "object",
+      "properties": {
+        "parentUid": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "parentName": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "relationship": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "studentUid": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "studentName": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "studentClass": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "schoolName": {
+          "type": "string",
+          "maxLength": 150
+        },
+        "inviteCode": {
+          "type": "string",
+          "maxLength": 20
+        },
+        "status": {
+          "type": "string",
+          "enum": ["pending", "approved", "revoked"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "parentUid",
+        "parentName",
+        "relationship",
+        "studentUid",
+        "studentName",
+        "studentClass",
+        "schoolName",
+        "inviteCode",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "AdminRecord": {
+      "title": "AdminRecord",
+      "description": "Trusted administrator registry keyed by user UID.",
+      "type": "object",
+      "properties": {
+        "email": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 254
+        },
+        "grantedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["email", "grantedAt"]
+    },
+    "SystemConfig": {
+      "title": "SystemConfig",
+      "description": "Global application configuration managed by administrators.",
+      "type": "object",
+      "properties": {
+        "schoolName": {
+          "type": "string",
+          "maxLength": 150
+        },
+        "academicYear": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "announcement": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "defaultPeriodDuration": {
+          "type": "integer"
+        },
+        "allowRegistration": {
+          "type": "boolean"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedBy": {
+          "type": "string",
+          "maxLength": 128
+        }
+      },
+      "required": [
+        "schoolName",
+        "academicYear",
+        "announcement",
+        "defaultPeriodDuration",
+        "allowRegistration",
+        "updatedAt",
+        "updatedBy"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Owner-isolated user profiles containing role, avatar, PII, session hours, and reminder preferences."
+    },
+    "/users/{userId}/entries/{entryId}": {
+      "schema": { "$ref": "#/entities/TimetableEntry" },
+      "description": "Personal timetable entries owned by userId (read-only accessible by approved linked parents)."
+    },
+    "/users/{userId}/dailyNotes/{dateKey}": {
+      "schema": { "$ref": "#/entities/DailyNote" },
+      "description": "Daily notes keyed by YYYY-MM-DD owned by userId."
+    },
+    "/users/{userId}/notifications/{notificationId}": {
+      "schema": { "$ref": "#/entities/NotificationItem" },
+      "description": "Notification history records owned by userId."
+    },
+    "/users/{userId}/devices/{deviceId}": {
+      "schema": { "$ref": "#/entities/UserDevice" },
+      "description": "Logged-in multi-device records with remote sign-out revocation and push metadata."
+    },
+    "/users/{userId}/shareKeys/{token}": {
+      "schema": { "$ref": "#/entities/ShareSecretKey" },
+      "description": "Owner-private encryption keys for live-updating password-protected share links."
+    },
+    "/share_links/{token}": {
+      "schema": { "$ref": "#/entities/ShareLink" },
+      "description": "Teacher read-only shared timetable links keyed by strong random tokens."
+    },
+    "/student_invites/{code}": {
+      "schema": { "$ref": "#/entities/StudentInvite" },
+      "description": "Student invite codes for parent linking requests."
+    },
+    "/parent_student_links/{linkId}": {
+      "schema": { "$ref": "#/entities/ParentStudentLink" },
+      "description": "Parent-student relationship records keyed by parentUid_studentUid."
+    },
+    "/admins/{adminUid}": {
+      "schema": { "$ref": "#/entities/AdminRecord" },
+      "description": "Trusted admin allowlist documents."
+    },
+    "/systemConfig/{configId}": {
+      "schema": { "$ref": "#/entities/SystemConfig" },
+      "description": "System-wide school defaults managed by Admin."
+    }
+  }
+}
