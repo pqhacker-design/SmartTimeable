@@ -28,7 +28,12 @@ import {
   sendServerTestPush,
   triggerDeviceVibration,
 } from '../lib/pushService';
-import { getWeeklySummaryInfo } from '../lib/dateUtils';
+import { getEntriesForDate, getWeeklySummaryInfo } from '../lib/dateUtils';
+import {
+  buildSessionNotificationContent,
+  getSampleSessionNotification,
+} from '../lib/sessionNotification';
+import type { SessionType } from '../types/timetable';
 
 export const RemindersView: React.FC = () => {
   const {
@@ -58,6 +63,9 @@ export const RemindersView: React.FC = () => {
   const [pushBusy, setPushBusy] = useState(false);
   const [testBusy, setTestBusy] = useState(false);
   const [historyFilter, setHistoryFilter] = useState<'all' | 'unread' | 'important'>('all');
+  const [previewSession, setPreviewSession] = useState<SessionType>(() =>
+    new Date().getHours() < 12 ? 'morning' : 'afternoon'
+  );
 
   useEffect(() => {
     if (profile?.reminderSettings) {
@@ -73,6 +81,31 @@ export const RemindersView: React.FC = () => {
     () => getWeeklySummaryInfo(activeEntries, new Date()),
     [activeEntries]
   );
+
+  const isCurrentDevicePushSubscribed = useMemo(
+    () =>
+      devices.some(
+        (d) => d.id === currentDeviceId && d.enabled && Boolean(d.pushEndpoint)
+      ),
+    [devices, currentDeviceId]
+  );
+
+  const sessionPreview = useMemo(() => {
+    const role = profile?.role || 'student';
+    const todayItems = getEntriesForDate(activeEntries, new Date(), false).filter(
+      (e) => e.session === previewSession
+    );
+    if (todayItems.length > 0) {
+      return {
+        ...buildSessionNotificationContent(previewSession, todayItems, role),
+        isLive: true,
+      };
+    }
+    return {
+      ...getSampleSessionNotification(previewSession, role),
+      isLive: false,
+    };
+  }, [activeEntries, previewSession, profile?.role]);
 
   const filteredNotifications = useMemo(() => {
     return notifications.filter((n) => {
@@ -129,23 +162,18 @@ export const RemindersView: React.FC = () => {
       if (settings.soundEnabled) playNotificationChime();
       if (settings.vibrationEnabled) triggerDeviceVibration();
 
-      const res = await sendServerTestPush(
-        'Smart Timetable – Kiểm tra nhắc lịch từ máy chủ',
-        isTeacher
-          ? 'Thử nghiệm: Bạn sắp có tiết dạy Toán lớp 8A lúc 07:00 tại phòng 203.'
-          : 'Thử nghiệm: Bạn sắp có tiết học Toán lớp 10A1 lúc 07:00 tại phòng 302.'
-      );
+      const res = await sendServerTestPush(sessionPreview.title, sessionPreview.body);
 
       if (res.ok) {
         pushToast({
-          title: `Máy chủ đã gửi đẩy tới ${res.delivered || 1} thiết bị`,
-          body: 'Thông báo được chuyển qua Service Worker ngay cả khi ứng dụng chạy nền.',
+          title: `Đã gửi Web Push tới ${res.delivered || 1} thiết bị`,
+          body: `${sessionPreview.title}\n${sessionPreview.body}`,
           variant: 'success',
         });
         await logNotification({
-          title: 'Kiểm tra thông báo đẩy từ máy chủ',
-          body: 'Máy chủ đã gửi thành công thông báo Web Push qua Service Worker.',
-          type: isTeacher ? 'teaching' : 'study',
+          title: sessionPreview.title,
+          body: sessionPreview.body,
+          type: 'session',
           channel: 'server_push',
           dedupeKey: `test:${Date.now()}`,
         });
@@ -250,12 +278,51 @@ export const RemindersView: React.FC = () => {
               </div>
 
               <div className="space-y-3">
-                <h3 className="text-sm font-bold text-slate-900 dark:text-white">
-                  1. Nhắc lịch theo buổi (Sáng · Chiều · Tối)
-                </h3>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h3 className="text-sm font-bold text-slate-900 dark:text-white">
+                    1. Nhắc lịch theo buổi qua Web Push (Sáng · Chiều · Tối)
+                  </h3>
+                  <span
+                    className={`inline-flex items-center gap-1 rounded-lg px-2 py-0.5 text-[11px] font-semibold ${
+                      isCurrentDevicePushSubscribed && settings.channels.push
+                        ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300'
+                        : 'bg-amber-50 text-amber-700 dark:bg-amber-950/50 dark:text-amber-300'
+                    }`}
+                  >
+                    <BellRing className="w-3 h-3" />
+                    {isCurrentDevicePushSubscribed && settings.channels.push
+                      ? 'Web Push sẵn sàng'
+                      : 'Cần bật Web Push'}
+                  </span>
+                </div>
                 <p className="text-xs text-slate-500 dark:text-slate-400">
-                  Hệ thống chỉ gửi thông báo khi bạn thực sự có lịch trong buổi đó.
+                  Máy chủ tự động đẩy thông báo Web Push ngắn gọn liệt kê từng tiết của buổi đó (chỉ gửi khi có lịch).
                 </p>
+
+                {(!isCurrentDevicePushSubscribed || !settings.channels.push) && (
+                  <div className="rounded-xl border border-sky-200 dark:border-sky-900/70 bg-sky-50/60 dark:bg-sky-950/30 p-3 flex flex-wrap items-center justify-between gap-2.5">
+                    <p className="text-xs text-sky-900 dark:text-sky-200">
+                      Để nhận thông báo theo buổi ngay cả khi đóng ứng dụng, hãy bật Web Push cho thiết bị này.
+                    </p>
+                    <button
+                      type="button"
+                      disabled={pushBusy}
+                      onClick={() => {
+                        if (!settings.channels.push) {
+                          setSettings({
+                            ...settings,
+                            channels: { ...settings.channels, push: true },
+                          });
+                        }
+                        void handleEnablePush();
+                      }}
+                      className="inline-flex items-center gap-1.5 rounded-lg bg-sky-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-sky-700 disabled:opacity-60 shrink-0"
+                    >
+                      <Bell className="w-3.5 h-3.5" />
+                      {pushBusy ? 'Đang bật...' : 'Bật Web Push ngay'}
+                    </button>
+                  </div>
+                )}
 
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                   {(
@@ -443,21 +510,60 @@ export const RemindersView: React.FC = () => {
           {/* Right Column: Sample preview & 3-layer explanation */}
           <div className="lg:col-span-4 space-y-4">
             <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-3">
-              <h3 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
-                <BellRing className="w-4 h-4 text-sky-600" />
-                Mẫu nội dung nhắc lịch
-              </h3>
+              <div className="flex items-center justify-between gap-2">
+                <h3 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
+                  <BellRing className="w-4 h-4 text-sky-600" />
+                  Mẫu Web Push nhắc buổi
+                </h3>
+                <div className="flex items-center gap-1 rounded-lg bg-slate-100 dark:bg-slate-800 p-0.5 text-[11px] font-semibold">
+                  {(
+                    [
+                      { id: 'morning' as const, label: 'Sáng' },
+                      { id: 'afternoon' as const, label: 'Chiều' },
+                    ]
+                  ).map((opt) => (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => setPreviewSession(opt.id)}
+                      className={`px-2 py-0.5 rounded-md transition-colors ${
+                        previewSession === opt.id
+                          ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs'
+                          : 'text-slate-500 dark:text-slate-400'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
               <div className="space-y-2.5 text-xs">
-                <div className="rounded-xl bg-slate-50 dark:bg-slate-800/60 p-3 space-y-1">
-                  <div className="font-semibold text-slate-900 dark:text-white">
-                    {settings.morningTime} · Nhắc đầu buổi
+                <div className="rounded-xl border border-slate-200/80 dark:border-slate-700/80 bg-slate-50 dark:bg-slate-800/60 p-3.5 space-y-1.5">
+                  <div className="flex items-center justify-between gap-2 text-[11px] text-slate-500 dark:text-slate-400">
+                    <span className="font-mono-num">
+                      {previewSession === 'morning' ? settings.morningTime : settings.afternoonTime} · Web Push
+                    </span>
+                    <span>{sessionPreview.isLive ? 'Theo lịch hôm nay' : 'Mẫu minh họa'}</span>
                   </div>
-                  <p className="text-slate-600 dark:text-slate-300">
-                    {isTeacher
-                      ? 'Hôm nay bạn có lịch dạy buổi sáng. Tiết 1 bắt đầu lúc 07:00.'
-                      : 'Hôm nay bạn có lịch học buổi sáng. Tiết 1 bắt đầu lúc 07:00.'}
+                  <div className="font-bold text-slate-900 dark:text-white">
+                    {sessionPreview.title}
+                  </div>
+                  <p className="text-slate-700 dark:text-slate-200 whitespace-pre-line leading-relaxed font-medium">
+                    {sessionPreview.body}
                   </p>
                 </div>
+
+                <button
+                  type="button"
+                  disabled={testBusy}
+                  onClick={() => void handleSendServerTest()}
+                  className="w-full inline-flex items-center justify-center gap-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3.5 py-2 text-xs font-semibold text-slate-800 dark:text-slate-100 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-60"
+                >
+                  <Send className="w-3.5 h-3.5 text-teal-600" />
+                  {testBusy ? 'Đang gửi Web Push...' : 'Gửi thử Web Push mẫu này'}
+                </button>
+
                 <div className="rounded-xl bg-slate-50 dark:bg-slate-800/60 p-3 space-y-1">
                   <div className="font-semibold text-slate-900 dark:text-white">
                     Nhắc trước tiết ({settings.offsetsMinutes[0] || 15} phút)
@@ -720,7 +826,7 @@ export const RemindersView: React.FC = () => {
                       <div className="text-sm font-bold text-slate-900 dark:text-white">
                         {item.title}
                       </div>
-                      <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+                      <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed whitespace-pre-line">
                         {item.body}
                       </p>
                     </div>
