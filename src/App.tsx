@@ -99,7 +99,7 @@ export default function App() {
               <div className="space-y-0.5 min-w-0">
                 <div className="text-xs font-bold text-slate-900 dark:text-white">{t.title}</div>
                 {t.body && (
-                  <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+                  <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed whitespace-pre-line">
                     {t.body}
                   </p>
                 )}
@@ -435,7 +435,7 @@ export default function App() {
             <div className="space-y-0.5 min-w-0">
               <div className="text-xs font-bold text-slate-900 dark:text-white">{t.title}</div>
               {t.body && (
-                <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+                <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed whitespace-pre-line">
                   {t.body}
                 </p>
               )}
