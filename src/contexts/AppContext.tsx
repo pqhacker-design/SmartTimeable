@@ -85,6 +85,7 @@ import {
   generateStudentInviteCode,
   projectEntriesForShare,
 } from '../lib/shareCrypto';
+import { buildSessionNotificationContent } from '../lib/sessionNotification';
 
 export interface ToastMessage {
   id: string;
@@ -856,7 +857,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         }
         const info = detectPlatformInfo();
         await syncScheduleWithPushServer({
-          role: profile.role === 'parent' ? 'student' : profile.role,
+          role: profile.role,
           reminderSettings: profile.reminderSettings,
           entries: effectiveEntriesForReminders,
           deviceId: currentSub ? currentDeviceId : undefined,
@@ -911,24 +912,33 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         }
       };
 
+      const hasActiveWebPush =
+        settings.channels.push &&
+        devices.some((d) => d.id === currentDeviceId && d.enabled && Boolean(d.pushEndpoint));
+
       const fireAlert = (
         title: string,
         body: string,
         type: NotificationType,
         dedupeKey: string,
-        relatedEntryId = ''
+        relatedEntryId = '',
+        preferServerWebPush = false
       ) => {
         if (sentMap[dedupeKey]) return;
         markSent(dedupeKey);
 
-        if (settings.soundEnabled) playNotificationChime();
-        if (settings.vibrationEnabled) triggerDeviceVibration();
+        const handledByServerPush = preferServerWebPush && hasActiveWebPush;
 
-        let deliveredChannel: NotificationChannel = 'in_app';
+        if (!handledByServerPush) {
+          if (settings.soundEnabled) playNotificationChime();
+          if (settings.vibrationEnabled) triggerDeviceVibration();
+        }
+
+        let deliveredChannel: NotificationChannel = handledByServerPush ? 'server_push' : 'in_app';
         if (settings.channels.inApp) {
           pushToast({ title, body, variant: 'info' });
         }
-        if (settings.channels.browser) {
+        if (!handledByServerPush && settings.channels.browser) {
           const shown = showBrowserNotification(title, body, dedupeKey);
           if (shown) deliveredChannel = 'browser';
         }
@@ -956,7 +966,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
               summary.updatedThisWeekCount > 0
                 ? `Tuần này ${subjectLabel} có ${summary.totalActiveCount} lịch (gồm ${summary.updatedThisWeekCount} thay đổi mới áp dụng từ tuần này trở đi). Hệ thống sẽ tự động nhắc theo lịch mới.`
                 : `Giữ nguyên ${summary.recurringCount} lịch lặp hàng tuần (tổng ${summary.totalActiveCount} lịch). Hệ thống tiếp tục tự động nhắc mỗi tuần.`;
-            fireAlert(title, body, 'session', `fg:weekly:${uid}:${summary.weekStartKey}`);
+            fireAlert(title, body, 'session', `fg:weekly:${uid}:${summary.weekStartKey}`, '', true);
           }
         }
       }
@@ -967,25 +977,21 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         key: 'morning' | 'afternoon' | 'evening';
         enabled: boolean;
         time: string;
-        label: string;
       }> = [
         {
           key: 'morning',
           enabled: settings.morningSessionReminder,
           time: settings.morningTime,
-          label: 'buổi sáng',
         },
         {
           key: 'afternoon',
           enabled: settings.afternoonSessionReminder,
           time: settings.afternoonTime,
-          label: 'buổi chiều',
         },
         {
           key: 'evening',
           enabled: settings.eveningSessionReminder,
           time: settings.eveningTime,
-          label: 'buổi tối',
         },
       ];
 
@@ -996,11 +1002,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         const triggerMin = timeToMinutes(s.time);
         if (nowMinutes >= triggerMin && nowMinutes <= triggerMin + 1) {
           const first = list[0];
-          const title = isTeacher
-            ? `Hôm nay bạn có lịch dạy ${s.label}`
-            : `Hôm nay ${subjectLabel} có lịch học ${s.label}`;
-          const body = `Gồm ${list.length} lịch. Đầu tiên lúc ${first.startTime}: ${first.title}${first.room ? ` tại phòng ${first.room}` : ''}.`;
-          fireAlert(title, body, 'session', `fg:session:${uid}:${dateKey}:${s.key}`, first.id);
+          const { title, body } = buildSessionNotificationContent(s.key, list, profile.role);
+          fireAlert(
+            title,
+            body,
+            'session',
+            `fg:session:${uid}:${dateKey}:${s.key}`,
+            first.id,
+            true
+          );
         }
       }
 
@@ -1043,7 +1053,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     checkReminders();
     const timer = window.setInterval(checkReminders, 20_000);
     return () => window.clearInterval(timer);
-  }, [uid, profile, effectiveEntriesForReminders, parentLinks, selectedChildUid, pushToast, logNotification]);
+  }, [
+    uid,
+    profile,
+    effectiveEntriesForReminders,
+    parentLinks,
+    selectedChildUid,
+    devices,
+    currentDeviceId,
+    pushToast,
+    logNotification,
+  ]);
 
   const setThemePreference = useCallback(
     async (newTheme: ThemePreference) => {
@@ -1688,9 +1708,27 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       return { ok: false, message: res.error || 'Chưa được cấp quyền thông báo.' };
     }
 
+    const effectiveReminderSettings = profile.reminderSettings.channels.push
+      ? profile.reminderSettings
+      : {
+          ...profile.reminderSettings,
+          channels: { ...profile.reminderSettings.channels, push: true },
+        };
+
+    if (!profile.reminderSettings.channels.push) {
+      try {
+        await updateDoc(doc(db, 'users', uid), {
+          reminderSettings: sanitizeReminderSettings(effectiveReminderSettings),
+          updatedAt: serverTimestamp(),
+        });
+      } catch {
+        // Non-blocking fallback
+      }
+    }
+
     const syncRes = await syncScheduleWithPushServer({
-      role: profile.role === 'parent' ? 'student' : profile.role,
-      reminderSettings: profile.reminderSettings,
+      role: profile.role,
+      reminderSettings: effectiveReminderSettings,
       entries: effectiveEntriesForReminders,
       deviceId: currentDeviceId,
       deviceName: info.deviceName,
