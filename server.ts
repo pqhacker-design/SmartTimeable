@@ -11,6 +11,7 @@ import {
   type PushSubscription,
 } from 'web-push';
 import { createRemoteJWKSet, jwtVerify } from 'jose';
+import { GoogleGenAI, Type } from '@google/genai';
 
 dotenv.config();
 
@@ -97,7 +98,7 @@ interface SyncedDevice {
 
 interface UserScheduleState {
   uid: string;
-  role: 'teacher' | 'student' | 'admin';
+  role: 'teacher' | 'student' | 'parent' | 'admin';
   tzOffsetMinutes: number; // e.g., -420 for UTC+7 (JS getTimezoneOffset)
   reminderSettings: SyncedReminderSettings;
   entries: SyncedEntry[];
@@ -171,6 +172,47 @@ function getEntriesForDate(entries: SyncedEntry[], dateKey: string, dayOfWeek: n
   });
 }
 
+function getDisplayPeriodInSession(
+  session: 'morning' | 'afternoon' | 'evening',
+  period: number
+): number {
+  if (!Number.isFinite(period) || period <= 0) return 0;
+  if (session === 'afternoon' && period >= 6 && period <= 10) return period - 5;
+  if (session === 'evening' && period >= 11 && period <= 15) return period - 10;
+  return period;
+}
+
+function buildServerSessionNotification(
+  session: 'morning' | 'afternoon' | 'evening',
+  sessionEntries: SyncedEntry[],
+  role: UserScheduleState['role']
+): { title: string; body: string } {
+  const isTeacher = role === 'teacher' || role === 'admin';
+  const sessionPhrase =
+    session === 'morning' ? 'sáng nay' : session === 'afternoon' ? 'chiều nay' : 'tối nay';
+  const title = isTeacher ? `Lịch dạy ${sessionPhrase}:` : `Lịch học ${sessionPhrase}:`;
+
+  const sorted = [...sessionEntries].sort((a, b) => {
+    const pa = a.period > 0 ? a.period : 999;
+    const pb = b.period > 0 ? b.period : 999;
+    if (pa !== pb) return pa - pb;
+    return a.startTime.localeCompare(b.startTime);
+  });
+
+  const lines = sorted.map((entry) => {
+    const displayPeriod = getDisplayPeriodInSession(session, entry.period);
+    const prefix = displayPeriod > 0 ? `Tiết ${displayPeriod}` : entry.startTime || 'Lịch';
+    const subject = (entry.title || '').trim();
+    const className = (entry.className || '').trim();
+    if (isTeacher && className) {
+      return `${prefix}: ${subject} - ${className}`;
+    }
+    return `${prefix}: ${subject}`;
+  });
+
+  return { title, body: lines.join('\n') };
+}
+
 async function sendWebPushToUser(
   state: UserScheduleState,
   payload: { title: string; body: string; tag: string; url?: string }
@@ -226,7 +268,7 @@ async function runSchedulerTick() {
     if (state.devices.size === 0) continue;
 
     const local = getUserLocalParts(nowMs, state.tzOffsetMinutes);
-    const isTeacher = state.role === 'teacher';
+    const isTeacher = state.role === 'teacher' || state.role === 'admin';
 
     // 0. Automatic Weekly Schedule Repeat Summary every Monday at morning reminder time
     if (local.dayOfWeek === 1 && state.reminderSettings.morningSessionReminder) {
@@ -310,12 +352,11 @@ async function runSchedulerTick() {
         const dedupeKey = `session:${state.uid}:${local.dateKey}:${sc.session}`;
         if (!sentPushDedupe.has(dedupeKey)) {
           sentPushDedupe.set(dedupeKey, nowMs);
-          const sorted = [...sessionEntries].sort((a, b) => a.startTime.localeCompare(b.startTime));
-          const first = sorted[0];
-          const title = isTeacher
-            ? `Nhắc lịch dạy ${sc.label}`
-            : `Nhắc lịch học ${sc.label}`;
-          const body = `Hôm nay bạn có ${sorted.length} lịch ${sc.label}. Bắt đầu lúc ${first.startTime}: ${first.title}${first.room ? ` (${first.room})` : ''}.`;
+          const { title, body } = buildServerSessionNotification(
+            sc.session,
+            sessionEntries,
+            state.role
+          );
           await sendWebPushToUser(state, { title, body, tag: dedupeKey, url: '/' });
         }
       }
@@ -447,7 +488,14 @@ function isValidPushSubscription(sub: unknown): sub is PushSubscription {
 
 async function startServer() {
   const app = express();
-  app.use(express.json({ limit: '512kb' }));
+  const defaultJsonParser = express.json({ limit: '512kb' });
+  app.use((req, res, next) => {
+    if (req.path === '/api/ai/parse-timetable-image') {
+      next();
+      return;
+    }
+    defaultJsonParser(req, res, next);
+  });
 
   // Public VAPID key endpoint (safe public key only)
   app.get('/api/push/vapid-public-key', (_req, res) => {
@@ -462,7 +510,7 @@ async function startServer() {
   app.post('/api/push/sync', verifyFirebaseAuth, (req: AuthedRequest, res: Response) => {
     const uid = req.authUser!.uid;
     const body = req.body as {
-      role?: 'teacher' | 'student' | 'admin';
+      role?: 'teacher' | 'student' | 'parent' | 'admin';
       tzOffsetMinutes?: number;
       reminderSettings?: SyncedReminderSettings;
       entries?: SyncedEntry[];
@@ -511,7 +559,13 @@ async function startServer() {
 
     userSchedules.set(uid, {
       uid,
-      role: body.role === 'teacher' || body.role === 'student' || body.role === 'admin' ? body.role : 'student',
+      role:
+        body.role === 'teacher' ||
+        body.role === 'student' ||
+        body.role === 'parent' ||
+        body.role === 'admin'
+          ? body.role
+          : 'student',
       tzOffsetMinutes: typeof body.tzOffsetMinutes === 'number' ? body.tzOffsetMinutes : -420,
       reminderSettings: safeReminder,
       entries: safeEntries,
@@ -555,7 +609,7 @@ async function startServer() {
         : 'Smart Timetable – Kiểm tra thông báo đẩy';
     const customBody =
       typeof req.body?.body === 'string' && req.body.body.trim()
-        ? req.body.body.trim().slice(0, 300)
+        ? req.body.body.trim().slice(0, 800)
         : 'Máy chủ đã gửi thông báo đẩy thành công qua Service Worker đến thiết bị của bạn.';
 
     const result = await sendWebPushToUser(state, {
@@ -579,6 +633,250 @@ async function startServer() {
       lastSyncedAt: state ? state.updatedAt : null,
     });
   });
+
+  // --- Server-Side AI Timetable Screenshot Recognition (Gemini Vision) ---
+  const ALLOWED_IMAGE_MIMES = new Set(['image/png', 'image/jpeg', 'image/webp']);
+  const aiScanRateLimit = new Map<string, number[]>();
+  const SERVER_PERIOD_PRESETS: Record<number, { start: string; end: string; session: 'morning' | 'afternoon' | 'evening' }> = {
+    1: { start: '07:00', end: '07:45', session: 'morning' },
+    2: { start: '07:50', end: '08:35', session: 'morning' },
+    3: { start: '08:50', end: '09:35', session: 'morning' },
+    4: { start: '09:40', end: '10:25', session: 'morning' },
+    5: { start: '10:30', end: '11:15', session: 'morning' },
+    6: { start: '13:30', end: '14:15', session: 'afternoon' },
+    7: { start: '14:20', end: '15:05', session: 'afternoon' },
+    8: { start: '15:20', end: '16:05', session: 'afternoon' },
+    9: { start: '16:10', end: '16:55', session: 'afternoon' },
+    10: { start: '17:00', end: '17:45', session: 'afternoon' },
+    11: { start: '18:30', end: '19:15', session: 'evening' },
+    12: { start: '19:20', end: '20:05', session: 'evening' },
+  };
+  const TIME_HHMM_REGEX = /^([01][0-9]|2[0-3]):[0-5][0-9]$/;
+
+  app.post(
+    '/api/ai/parse-timetable-image',
+    express.json({ limit: '10mb' }),
+    verifyFirebaseAuth,
+    async (req: AuthedRequest, res: Response) => {
+      const uid = req.authUser!.uid;
+
+      // Lightweight per-user rate limit: max 12 scans per 10 minutes
+      const nowTs = Date.now();
+      const recent = (aiScanRateLimit.get(uid) || []).filter((ts) => nowTs - ts < 10 * 60 * 1000);
+      if (recent.length >= 12) {
+        res.status(429).json({
+          error: 'Bạn đã quét quá nhiều ảnh trong thời gian ngắn. Vui lòng thử lại sau vài phút.',
+        });
+        return;
+      }
+      recent.push(nowTs);
+      aiScanRateLimit.set(uid, recent);
+
+      const apiKey = (process.env.GEMINI_API_KEY || '').trim();
+      if (!apiKey || apiKey === 'MY_GEMINI_API_KEY') {
+        res.status(503).json({
+          error: 'Chưa cấu hình GEMINI_API_KEY trên máy chủ để nhận dạng ảnh thời khóa biểu.',
+        });
+        return;
+      }
+
+      const body = req.body as {
+        imageBase64?: unknown;
+        mimeType?: unknown;
+        role?: unknown;
+      };
+
+      const mimeType = typeof body?.mimeType === 'string' ? body.mimeType.trim().toLowerCase() : '';
+      const rawBase64 = typeof body?.imageBase64 === 'string' ? body.imageBase64.trim() : '';
+      const role =
+        body?.role === 'teacher' || body?.role === 'admin' ? 'teacher' : 'student';
+
+      if (!ALLOWED_IMAGE_MIMES.has(mimeType)) {
+        res.status(400).json({
+          error: 'Chỉ hỗ trợ ảnh định dạng PNG, JPG/JPEG hoặc WEBP.',
+        });
+        return;
+      }
+
+      // Strip optional data URI prefix if present and validate base64 payload size (<= 8 MB)
+      const cleanBase64 = rawBase64.replace(/^data:image\/[a-zA-Z+]+;base64,/, '');
+      if (!cleanBase64 || cleanBase64.length > 11_000_000 || !/^[A-Za-z0-9+/=]+$/.test(cleanBase64)) {
+        res.status(400).json({
+          error: 'Dữ liệu ảnh không hợp lệ hoặc vượt quá giới hạn 8MB.',
+        });
+        return;
+      }
+
+      const ai = new GoogleGenAI({
+        apiKey,
+        httpOptions: {
+          headers: {
+            'User-Agent': 'aistudio-build',
+          },
+        },
+      });
+
+      const promptText = `Bạn là chuyên gia trích xuất thời khóa biểu trường học Việt Nam từ ảnh chụp màn hình hoặc ảnh chụp giấy.
+Hãy đọc bảng thời khóa biểu trong ảnh và trả về danh sách JSON tất cả các ô CÓ nội dung (bỏ qua hoàn toàn các ô trống).
+
+Quy tắc bắt buộc:
+1. Cột thứ: quy ước dayOfWeek là số nguyên: Thứ 2 = 1, Thứ 3 = 2, Thứ 4 = 3, Thứ 5 = 4, Thứ 6 = 5, Thứ 7 = 6, Chủ nhật = 7.
+2. Cột buổi: "S" hoặc "Sáng" -> session = "morning"; "C" hoặc "Chiều" -> session = "afternoon"; "T" hoặc "Tối" -> session = "evening". Lưu ý cột Buổi thường gộp nhiều hàng (merged cell), hãy xác định đúng buổi của từng hàng Tiết!
+3. Cột Tiết: ghi periodInSession đúng số tiết trong buổi (thường 1..5 cho Sáng, 1..5 cho Chiều; hoặc nếu bảng đánh số 6..10 cho Chiều thì giữ nguyên số tiết).
+4. Phân tách nội dung ô (vai trò người dùng: ${role === 'teacher' ? 'Giáo viên' : 'Học sinh'}):
+   - Với mẫu giáo viên như "7/3-Chào cờ", "7/3-Ngữ văn", "8/3-GDCD", "8/4-Ngữ văn", "7/3-HĐTN (SHL)", "10A1 - Toán": tách className = "7/3" (hoặc "8/3", "8/4", "10A1") và title = "Chào cờ", "Ngữ văn", "GDCD", "HĐTN (SHL)", "Toán".
+   - Nếu ô có phòng học như "(P.203)" hoặc "Phòng 302", điền vào room.
+   - Nếu ô có tên giáo viên (với học sinh), điền vào teacherName.
+   - Nếu bảng có ghi giờ bắt đầu/kết thúc cụ thể (HH:mm), điền startTime/endTime; nếu không có thì để chuỗi rỗng "".
+5. Đọc chính xác từng ô theo đúng hàng Tiết và cột Thứ, tuyệt đối KHÔNG bịa thêm tiết không có trong ảnh.`;
+
+      try {
+        const response = await ai.models.generateContent({
+          model: 'gemini-4-hydrogen',
+          contents: {
+            parts: [
+              {
+                inlineData: {
+                  mimeType,
+                  data: cleanBase64,
+                },
+              },
+              { text: promptText },
+            ],
+          },
+          config: {
+            responseMimeType: 'application/json',
+            responseSchema: {
+              type: Type.ARRAY,
+              items: {
+                type: Type.OBJECT,
+                properties: {
+                  dayOfWeek: {
+                    type: Type.INTEGER,
+                    description: '1=Thứ 2, 2=Thứ 3, 3=Thứ 4, 4=Thứ 5, 5=Thứ 6, 6=Thứ 7, 7=Chủ nhật',
+                  },
+                  session: {
+                    type: Type.STRING,
+                    description: 'morning | afternoon | evening',
+                  },
+                  periodInSession: {
+                    type: Type.INTEGER,
+                    description: 'Số tiết (1..5 cho từng buổi hoặc 1..12)',
+                  },
+                  title: {
+                    type: Type.STRING,
+                    description: 'Tên môn học hoặc hoạt động (không kèm tên lớp nếu đã tách)',
+                  },
+                  className: {
+                    type: Type.STRING,
+                    description: 'Tên lớp nếu có (VD: 7/3, 8/4, 10A1), không có để rỗng',
+                  },
+                  teacherName: {
+                    type: Type.STRING,
+                    description: 'Tên giáo viên nếu có, không có để rỗng',
+                  },
+                  room: {
+                    type: Type.STRING,
+                    description: 'Phòng học nếu có, không có để rỗng',
+                  },
+                  startTime: {
+                    type: Type.STRING,
+                    description: 'HH:mm nếu bảng có ghi giờ, nếu không để rỗng',
+                  },
+                  endTime: {
+                    type: Type.STRING,
+                    description: 'HH:mm nếu bảng có ghi giờ, nếu không để rỗng',
+                  },
+                },
+                required: ['dayOfWeek', 'session', 'periodInSession', 'title'],
+              },
+            },
+          },
+        });
+
+        const rawJson = (response.text ?? '[]').trim();
+        let parsed: unknown;
+        try {
+          parsed = JSON.parse(rawJson);
+        } catch {
+          res.status(502).json({
+            error: 'AI trả về dữ liệu không đúng định dạng bảng. Hãy chụp ảnh rõ nét hơn và thử lại.',
+          });
+          return;
+        }
+
+        if (!Array.isArray(parsed)) {
+          res.json({ ok: true, entries: [] });
+          return;
+        }
+
+        const sanitizedEntries = parsed
+          .slice(0, 120)
+          .map((item: unknown) => {
+            if (!item || typeof item !== 'object') return null;
+            const obj = item as Record<string, unknown>;
+            const title = typeof obj.title === 'string' ? obj.title.trim().slice(0, 120) : '';
+            if (!title) return null;
+
+            const dayOfWeek = Math.round(Number(obj.dayOfWeek));
+            if (!Number.isInteger(dayOfWeek) || dayOfWeek < 1 || dayOfWeek > 7) return null;
+
+            const sessRaw = typeof obj.session === 'string' ? obj.session.trim().toLowerCase() : 'morning';
+            const session: 'morning' | 'afternoon' | 'evening' =
+              sessRaw === 'afternoon' || sessRaw === 'evening' ? sessRaw : 'morning';
+
+            let rawPeriod = Math.round(Number(obj.periodInSession || 1));
+            if (!Number.isFinite(rawPeriod) || rawPeriod < 1) rawPeriod = 1;
+            let period = rawPeriod;
+            if (session === 'afternoon' && rawPeriod >= 1 && rawPeriod <= 5) {
+              period = rawPeriod + 5;
+            } else if (session === 'evening' && rawPeriod >= 1 && rawPeriod <= 2) {
+              period = rawPeriod + 10;
+            }
+            period = Math.max(1, Math.min(12, period));
+
+            const preset = SERVER_PERIOD_PRESETS[period] || SERVER_PERIOD_PRESETS[1];
+            const rawStart = typeof obj.startTime === 'string' ? obj.startTime.trim().slice(0, 5) : '';
+            const rawEnd = typeof obj.endTime === 'string' ? obj.endTime.trim().slice(0, 5) : '';
+            const startTime = TIME_HHMM_REGEX.test(rawStart) ? rawStart : preset.start;
+            const endTime =
+              TIME_HHMM_REGEX.test(rawEnd) && rawEnd > startTime ? rawEnd : preset.end;
+
+            return {
+              title,
+              dayOfWeek,
+              session,
+              period,
+              startTime,
+              endTime,
+              className: typeof obj.className === 'string' ? obj.className.trim().slice(0, 80) : '',
+              teacherName: typeof obj.teacherName === 'string' ? obj.teacherName.trim().slice(0, 80) : '',
+              room: typeof obj.room === 'string' ? obj.room.trim().slice(0, 60) : '',
+            };
+          })
+          .filter((x): x is NonNullable<typeof x> => x !== null)
+          .sort((a, b) => (a.dayOfWeek !== b.dayOfWeek ? a.dayOfWeek - b.dayOfWeek : a.period - b.period));
+
+        res.json({ ok: true, entries: sanitizedEntries });
+      } catch (err: unknown) {
+        const message = err instanceof Error ? err.message : 'Lỗi kết nối dịch vụ AI nhận dạng ảnh.';
+        const status =
+          message.includes('429') || message.includes('RESOURCE_EXHAUSTED')
+            ? 429
+            : message.includes('403') || message.includes('API_KEY')
+              ? 503
+              : 502;
+        res.status(status).json({
+          error:
+            status === 429
+              ? 'Hệ thống nhận dạng ảnh đang quá tải tạm thời. Vui lòng thử lại sau ít phút.'
+              : status === 503
+                ? 'Khóa API Gemini trên máy chủ chưa hợp lệ. Hãy kiểm tra trong mục Settings > Secrets.'
+                : 'Không thể nhận dạng ảnh thời khóa biểu. Hãy thử chụp ảnh rõ nét, thẳng khung hơn.',
+        });
+      }
+    }
+  );
 
   const httpServer = http.createServer(app);
 
