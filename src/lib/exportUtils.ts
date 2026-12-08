@@ -12,7 +12,9 @@ import {
   DAY_OPTIONS,
   ENTRY_CATEGORY_META,
   SESSION_LABELS,
+  STANDARD_PERIOD_TIMES,
   STATUS_LABELS,
+  SUBJECT_COLORS,
 } from '../types/timetable';
 import { formatDateKey, generateICalendar } from './dateUtils';
 import { validateTimetableEntryInput } from './validation';
@@ -71,6 +73,128 @@ export function exportTimetableToExcel(entries: TimetableEntry[], profile: UserP
     blob,
     `SmartTimetable_${profile.role}_${formatDateKey(new Date())}.xlsx`
   );
+}
+
+function getConsistentSubjectColor(subjectTitle: string): string {
+  const normalized = subjectTitle.trim().toLowerCase();
+  if (!normalized) return SUBJECT_COLORS[0].hex;
+  let hash = 0;
+  for (let i = 0; i < normalized.length; i += 1) {
+    hash = (hash * 31 + normalized.charCodeAt(i)) >>> 0;
+  }
+  return SUBJECT_COLORS[hash % SUBJECT_COLORS.length].hex;
+}
+
+/**
+ * Parse a single timetable matrix cell such as:
+ * - Teacher: "7/3-Chào cờ", "7/3-Ngữ văn", "8/4-GDCD", "7/3-HĐTN (SHL)", "10A1 - Toán (P.203)"
+ * - Student: "Toán học", "Ngữ văn - Cô Lan", "Vật lý (P.302)"
+ */
+export function parseMatrixCellText(
+  rawText: string,
+  role: 'teacher' | 'student' | 'admin'
+): { title: string; className: string; teacherName: string; room: string } | null {
+  const cleaned = rawText.replace(/\r?\n/g, ' ').replace(/\s+/g, ' ').trim();
+  if (!cleaned || /^[-–—xX.]+$/.test(cleaned)) return null;
+
+  let working = cleaned;
+  let room = '';
+
+  // Extract explicit room tag like "(P.203)", "(Phòng 203)", "[P203]" without touching "(SHL)"
+  const roomMatch = working.match(/[([](?:p\.?|phòng|phong)\s*([a-zA-Z0-9._-]+)[)\]]/i);
+  if (roomMatch) {
+    room = roomMatch[1].trim();
+    working = working.replace(roomMatch[0], '').replace(/\s+/g, ' ').trim();
+  }
+
+  let className = '';
+  let teacherName = '';
+  let title = working;
+
+  // Pattern 1: Leading class code like "7/3-Ngữ văn", "8/4-GDCD", "10A1 - Toán", "12C2: Vật lý"
+  const leadingClassMatch = working.match(/^(\d{1,2}\s*[/._A-Za-z]\s*[A-Za-z0-9]{0,5})\s*[-–:|]\s*(.+)$/);
+  if (leadingClassMatch) {
+    className = leadingClassMatch[1].replace(/\s+/g, '');
+    title = leadingClassMatch[2].trim();
+  } else if (role === 'student') {
+    // Pattern 2 for Student: "Môn học - Tên GV"
+    const dashParts = working.split(/\s*[-–]\s*/);
+    if (dashParts.length >= 2 && dashParts[0].trim().length > 0) {
+      title = dashParts[0].trim();
+      teacherName = dashParts.slice(1).join(' - ').trim();
+    }
+  } else {
+    // Pattern 3 for Teacher: "Ngữ văn - 7/3" (class code on right side)
+    const trailingClassMatch = working.match(/^(.+?)\s*[-–:|]\s*(\d{1,2}\s*[/._A-Za-z]\s*[A-Za-z0-9]{0,5})$/);
+    if (trailingClassMatch) {
+      title = trailingClassMatch[1].trim();
+      className = trailingClassMatch[2].replace(/\s+/g, '');
+    }
+  }
+
+  if (!title) return null;
+  return { title, className, teacherName, room };
+}
+
+/**
+ * Download standard Vietnamese weekly matrix template matching:
+ * Buổi | Tiết | Thứ 2 | Thứ 3 | Thứ 4 | Thứ 5 | Thứ 6 | Thứ 7
+ * S (1..5), C (1..5)
+ */
+export function downloadExcelMatrixTemplate(role: 'teacher' | 'student' | 'admin') {
+  const isTeacher = role === 'teacher' || role === 'admin';
+  const rows: Array<Array<string | number>> = isTeacher
+    ? [
+        ['Buổi', 'Tiết', 'Thứ 2', 'Thứ 3', 'Thứ 4', 'Thứ 5', 'Thứ 6', 'Thứ 7'],
+        ['S', 1, '7/3-Chào cờ', '7/3-Ngữ văn', '', '8/3-GDCD', '7/4-Ngữ văn', ''],
+        ['', 2, '7/3-Ngữ văn', '7/3-Ngữ văn', '', '', '8/4-Ngữ văn', ''],
+        ['', 3, '7/4-Ngữ văn', '8/4-Ngữ văn', '', '8/4-GDCD', '', ''],
+        ['', 4, '7/4-Ngữ văn', '8/4-Ngữ văn', '', '', '7/3-HĐTN (SHL)', ''],
+        ['', 5, '', '', '', '', '', ''],
+        ['C', 1, '', '', '', '7/3-Ngữ văn', '', ''],
+        ['', 2, '', '', '', '8/4-Ngữ văn', '', ''],
+        ['', 3, '', '', '', '7/4-Ngữ văn', '', ''],
+        ['', 4, '', '', '', '', '', ''],
+        ['', 5, '', '', '', '', '', ''],
+      ]
+    : [
+        ['Buổi', 'Tiết', 'Thứ 2', 'Thứ 3', 'Thứ 4', 'Thứ 5', 'Thứ 6', 'Thứ 7'],
+        ['S', 1, 'Chào cờ', 'Toán học', 'Ngữ văn', 'GDCD', 'Tiếng Anh', 'Vật lý'],
+        ['', 2, 'Ngữ văn', 'Toán học', 'Ngữ văn', 'Lịch sử', 'Tiếng Anh', 'Hóa học'],
+        ['', 3, 'Tiếng Anh', 'Vật lý', 'Tin học', 'Địa lý', 'Toán học', 'Sinh học'],
+        ['', 4, 'Toán học', 'Hóa học', 'Công nghệ', 'Ngữ văn', 'HĐTN (SHL)', ''],
+        ['', 5, '', '', '', '', '', ''],
+        ['C', 1, '', 'Toán nâng cao', '', 'Ngữ văn', '', ''],
+        ['', 2, '', 'Toán nâng cao', '', 'Tiếng Anh', '', ''],
+        ['', 3, '', '', '', 'Thể dục', '', ''],
+        ['', 4, '', '', '', '', '', ''],
+        ['', 5, '', '', '', '', '', ''],
+      ];
+
+  const ws = XLSX.utils.aoa_to_sheet(rows);
+  // Merge cells for Buổi S (rows 2-6) and C (rows 7-11)
+  ws['!merges'] = [
+    { s: { r: 1, c: 0 }, e: { r: 5, c: 0 } },
+    { s: { r: 6, c: 0 }, e: { r: 10, c: 0 } },
+  ];
+  ws['!cols'] = [
+    { wch: 8 },
+    { wch: 7 },
+    { wch: 20 },
+    { wch: 20 },
+    { wch: 20 },
+    { wch: 20 },
+    { wch: 20 },
+    { wch: 20 },
+  ];
+
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, ws, 'ThoiKhoaBieu');
+  const out = XLSX.write(wb, { bookType: 'xlsx', type: 'array' });
+  const blob = new Blob([out], {
+    type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  });
+  triggerDownload(blob, `Mau_TKB_Bang_Tuan_${role}.xlsx`);
 }
 
 export function downloadExcelTemplate(role: 'teacher' | 'student' | 'admin') {
@@ -148,7 +272,29 @@ export function downloadExcelTemplate(role: 'teacher' | 'student' | 'admin') {
   const blob = new Blob([out], {
     type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
   });
-  triggerDownload(blob, `Mau_Nhap_Thoi_Khoa_Bieu_${role}.xlsx`);
+  triggerDownload(blob, `Mau_Nhap_Danh_Sach_TKB_${role}.xlsx`);
+}
+
+function detectWeekdayFromHeader(cellText: string): number | null {
+  const norm = toAsciiVietnamese(cellText).toLowerCase().replace(/\s+/g, ' ').trim();
+  if (!norm) return null;
+  if (/^(thu\s*2|t2|thu\s*hai|monday|mon)$/.test(norm)) return 1;
+  if (/^(thu\s*3|t3|thu\s*ba|tuesday|tue)$/.test(norm)) return 2;
+  if (/^(thu\s*4|t4|thu\s*tu|wednesday|wed)$/.test(norm)) return 3;
+  if (/^(thu\s*5|t5|thu\s*nam|thursday|thu)$/.test(norm)) return 4;
+  if (/^(thu\s*6|t6|thu\s*sau|friday|fri)$/.test(norm)) return 5;
+  if (/^(thu\s*7|t7|thu\s*bay|saturday|sat)$/.test(norm)) return 6;
+  if (/^(chu\s*nhat|cn|thu\s*8|t8|sunday|sun)$/.test(norm)) return 7;
+  return null;
+}
+
+function detectSessionFromCell(cellText: string): SessionType | null {
+  const norm = toAsciiVietnamese(cellText).toLowerCase().trim();
+  if (!norm) return null;
+  if (norm === 's' || norm.startsWith('sang') || norm === 'morning') return 'morning';
+  if (norm === 'c' || norm.startsWith('chieu') || norm === 'afternoon') return 'afternoon';
+  if (norm === 't' || norm.startsWith('toi') || norm === 'evening') return 'evening';
+  return null;
 }
 
 export async function parseExcelTimetableFile(
@@ -157,23 +303,145 @@ export async function parseExcelTimetableFile(
 ): Promise<{
   validEntries: Array<Omit<TimetableEntry, 'id' | 'ownerId' | 'createdAt' | 'updatedAt'>>;
   errors: string[];
+  detectedFormat: 'matrix' | 'list';
 }> {
   const buffer = await file.arrayBuffer();
   const workbook = XLSX.read(buffer, { type: 'array' });
   const sheetName = workbook.SheetNames[0];
   if (!sheetName) {
-    return { validEntries: [], errors: ['Tệp Excel không có trang tính hợp lệ.'] };
+    return {
+      validEntries: [],
+      errors: ['Tệp Excel không có trang tính hợp lệ.'],
+      detectedFormat: 'list',
+    };
   }
 
-  const rawRows = XLSX.utils.sheet_to_json<Record<string, unknown>>(
-    workbook.Sheets[sheetName],
-    { defval: '' }
-  );
+  const sheet = workbook.Sheets[sheetName];
+  const grid = XLSX.utils.sheet_to_json<unknown[]>(sheet, { header: 1, defval: '' });
+
+  // 1. Auto-detect Vietnamese Matrix layout (header row with >= 2 weekday columns like Thứ 2, Thứ 3...)
+  let matrixHeaderRowIdx = -1;
+  let dayColMap: Array<{ colIdx: number; dayOfWeek: number }> = [];
+  let sessionColIdx = -1;
+  let periodColIdx = -1;
+
+  for (let r = 0; r < Math.min(12, grid.length); r += 1) {
+    const row = Array.isArray(grid[r]) ? grid[r] : [];
+    const foundDays: Array<{ colIdx: number; dayOfWeek: number }> = [];
+    let sCol = -1;
+    let pCol = -1;
+    row.forEach((cell, cIdx) => {
+      const txt = String(cell ?? '').trim();
+      const dow = detectWeekdayFromHeader(txt);
+      if (dow !== null) {
+        foundDays.push({ colIdx: cIdx, dayOfWeek: dow });
+        return;
+      }
+      const norm = toAsciiVietnamese(txt).toLowerCase();
+      if (norm === 'buoi' || norm.includes('buoi')) sCol = cIdx;
+      else if (norm === 'tiet' || norm.includes('tiet')) pCol = cIdx;
+    });
+
+    if (foundDays.length >= 2) {
+      matrixHeaderRowIdx = r;
+      dayColMap = foundDays;
+      sessionColIdx = sCol;
+      periodColIdx = pCol;
+      break;
+    }
+  }
 
   const validEntries: Array<Omit<TimetableEntry, 'id' | 'ownerId' | 'createdAt' | 'updatedAt'>> = [];
   const errors: string[] = [];
+  const category: EntryCategory =
+    defaultRole === 'teacher' || defaultRole === 'admin' ? 'teaching' : 'study';
 
-  const palette = ['#0284c7', '#0d9488', '#2563eb', '#0891b2', '#059669', '#4f46e5', '#d97706'];
+  if (matrixHeaderRowIdx >= 0) {
+    let currentSession: SessionType = 'morning';
+    let sessionPeriodCounter = 0;
+
+    for (let r = matrixHeaderRowIdx + 1; r < grid.length; r += 1) {
+      const row = Array.isArray(grid[r]) ? grid[r] : [];
+      const rowHasAnyContent = row.some((v) => String(v ?? '').trim().length > 0);
+      if (!rowHasAnyContent) continue;
+
+      if (sessionColIdx >= 0) {
+        const detectedSess = detectSessionFromCell(String(row[sessionColIdx] ?? ''));
+        if (detectedSess) {
+          if (detectedSess !== currentSession) {
+            currentSession = detectedSess;
+            sessionPeriodCounter = 0;
+          }
+        }
+      }
+
+      let rawPeriodNum = 0;
+      if (periodColIdx >= 0) {
+        const pStr = String(row[periodColIdx] ?? '').replace(/[^0-9]/g, '');
+        if (pStr) rawPeriodNum = Number(pStr);
+      }
+      if (rawPeriodNum <= 0) {
+        sessionPeriodCounter += 1;
+        rawPeriodNum = sessionPeriodCounter;
+      } else {
+        sessionPeriodCounter = rawPeriodNum;
+      }
+
+      // Map session + per-session period (1..5) to standard period (morning 1..5, afternoon 6..10, evening 11..12)
+      let globalPeriod = rawPeriodNum;
+      if (currentSession === 'afternoon' && rawPeriodNum >= 1 && rawPeriodNum <= 5) {
+        globalPeriod = rawPeriodNum + 5;
+      } else if (currentSession === 'evening' && rawPeriodNum >= 1 && rawPeriodNum <= 2) {
+        globalPeriod = rawPeriodNum + 10;
+      }
+      globalPeriod = Math.max(1, Math.min(12, globalPeriod));
+      const preset = STANDARD_PERIOD_TIMES[globalPeriod] || STANDARD_PERIOD_TIMES[1];
+
+      for (const { colIdx, dayOfWeek } of dayColMap) {
+        const rawCell = String(row[colIdx] ?? '').trim();
+        if (!rawCell) continue;
+        const parsed = parseMatrixCellText(rawCell, defaultRole);
+        if (!parsed) continue;
+
+        const check = validateTimetableEntryInput({
+          title: parsed.title,
+          entryCategory: category,
+          scheduleKind: 'fixed',
+          isRecurring: true,
+          dayOfWeek,
+          specificDate: '',
+          session: currentSession,
+          period: globalPeriod,
+          startTime: preset.start,
+          endTime: preset.end,
+          className: parsed.className,
+          teacherName: parsed.teacherName,
+          room: parsed.room,
+          location: '',
+          color: getConsistentSubjectColor(parsed.title),
+          note: '',
+          homework: '',
+          isImportant: false,
+          status: 'active',
+          weekKey: '',
+        });
+
+        if (!check.valid || !check.sanitized) {
+          errors.push(`Dòng ${r + 1} (${rawCell}): ${check.error}`);
+        } else {
+          validEntries.push(check.sanitized);
+        }
+      }
+    }
+
+    if (validEntries.length === 0 && errors.length === 0) {
+      errors.push('Không tìm thấy tiết học/dạy nào trong các cột Thứ 2 – Thứ 7 của bảng Excel.');
+    }
+    return { validEntries, errors, detectedFormat: 'matrix' };
+  }
+
+  // 2. Fallback: Row-by-row detailed list Excel format
+  const rawRows = XLSX.utils.sheet_to_json<Record<string, unknown>>(sheet, { defval: '' });
 
   rawRows.slice(0, 150).forEach((row, index) => {
     const rowNum = index + 2;
@@ -199,11 +467,15 @@ export async function parseExcelTimetableFile(
       session = 'evening';
     }
 
-    const startTime = String(row['Bắt đầu (HH:mm)'] || row['Bắt đầu'] || '07:00').trim().slice(0, 5);
-    const endTime = String(row['Kết thúc (HH:mm)'] || row['Kết thúc'] || '07:45').trim().slice(0, 5);
     const period = Number(row['Tiết'] || 1);
+    const fallbackPreset = STANDARD_PERIOD_TIMES[period] || STANDARD_PERIOD_TIMES[1];
+    const startTime = String(row['Bắt đầu (HH:mm)'] || row['Bắt đầu'] || fallbackPreset.start)
+      .trim()
+      .slice(0, 5);
+    const endTime = String(row['Kết thúc (HH:mm)'] || row['Kết thúc'] || fallbackPreset.end)
+      .trim()
+      .slice(0, 5);
 
-    const category: EntryCategory = defaultRole === 'teacher' ? 'teaching' : 'study';
     const check = validateTimetableEntryInput({
       title,
       entryCategory: category,
@@ -219,7 +491,7 @@ export async function parseExcelTimetableFile(
       teacherName: String(row['Giáo viên'] || ''),
       room: String(row['Phòng học'] || ''),
       location: String(row['Địa điểm'] || row['Địa điểm / Link'] || ''),
-      color: palette[index % palette.length],
+      color: getConsistentSubjectColor(title),
       note: String(row['Ghi chú'] || ''),
       homework: String(row['Bài tập chuẩn bị'] || ''),
       isImportant: String(row['Quan trọng'] || '').toLowerCase() === 'có',
@@ -234,7 +506,7 @@ export async function parseExcelTimetableFile(
     }
   });
 
-  return { validEntries, errors };
+  return { validEntries, errors, detectedFormat: 'list' };
 }
 
 export function exportTimetableToPDF(entries: TimetableEntry[], profile: UserProfile) {

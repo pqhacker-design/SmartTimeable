@@ -339,7 +339,7 @@ export const TimetableView: React.FC<TimetableViewProps> = ({
             className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 whitespace-nowrap"
           >
             <FileSpreadsheet className="w-4 h-4 text-teal-600" />
-            Nhập nhanh / Excel
+            Nhập Excel / Quét ảnh
           </button>
           <button
             type="button"

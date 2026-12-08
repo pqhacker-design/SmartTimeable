@@ -193,7 +193,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               className="inline-flex items-center gap-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-4 py-2.5 text-sm font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors whitespace-nowrap"
             >
               <FileSpreadsheet className="w-4 h-4 text-teal-600 dark:text-teal-400" />
-              Nhập nhanh / Excel
+              Nhập Excel / Quét ảnh
             </button>
             <button
               type="button"
